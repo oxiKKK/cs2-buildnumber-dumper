@@ -12,15 +12,14 @@ python main.py engine2.dll
 
 ```
 > python main.py engine2.dll
-searching for: b'2023\x00'.
-found at engine2.dll!0x00000000003FC0F7: 'Oct  5 2023' -> build 9842
+found at engine2.dll!0x00000000003FC0F0: 'Oct  5 2023' -> build 9842
 ```
 
 ## What is build number
 
 Build number determines the version (or rather build) of the game. It can be used to distinguish between different game versions.
 
-The build number function that Valve uses for generation is just a day counter since *October 24 1994*. This is the date that Half-Life was first released.
+The build number function that Valve uses for generation is just a day counter since *October 24 1996*. This is the date that Half-Life was first released.
 
 ## Original function
 

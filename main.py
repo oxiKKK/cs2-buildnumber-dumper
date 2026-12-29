@@ -20,8 +20,15 @@ import re
 # .rdata:00000001803FEE94                                                             ; .rdata:00000001803C23F0↑o
 # .rdata:00000001803FEE94                                                             ; .rdata:00000001803FEEF0↓o
 # .rdata:00000001803FEE98 53 65 70 20 31 33 20 32 30 32+aSep132023 db 'Sep 13 2023',0 ; DATA XREF: build_number+38↑o
-# pattern = b'Apr\0Mar\0Jun\0May\0'
-pattern = b'2023\0'
+MONTH = rb'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+
+# a __DATE__ string: MMM DD YYYY
+date_pattern = re.compile(rb'(?<=\0)' + MONTH + rb' [ \d]\d \d{4}(?=\0)')
+
+# engine2.dll contains other __DATE__ strings too. The one used by build_number() is stored next to
+# the month names that the same function uses.
+month_before = re.compile(rb'\0' + MONTH + rb'\0+$')
+month_after = re.compile(rb'\0+' + MONTH + rb'\0')
 
 # remove the first element of sys.argv, which is the script name
 file_paths = sys.argv[1:]
@@ -84,57 +91,64 @@ def build_number(date_utf8):  # expected 9842 for 'Oct  5 2023'
     return d
 
 
+def find_build_date(binary_data):
+    """
+    returns (offset, date) of the date used by build_number(), or None if it cannot be determined.
+    """
+
+    dates = list(date_pattern.finditer(binary_data))
+
+    candidates = [
+        m for m in dates
+        if month_before.search(binary_data[max(0, m.start() - 16):m.start()])
+        or month_after.match(binary_data[m.end():m.end() + 16])
+    ]
+
+    # no month names around, but there's only one date to choose from
+    if not candidates and len(dates) == 1:
+        candidates = dates
+
+    if len(candidates) != 1:
+        found = ', '.join(f"0x{m.start():X} '{m.group().decode()}'" for m in dates)
+        print(f"error: could not determine the build date, dates found: {found or 'none'}.")
+        return None
+
+    return candidates[0].start(), candidates[0].group().decode()
+
+
 def main():
     # check for amount of arguments
     if len(sys.argv) <= 1:
-        return
+        print("usage: python main.py <path to engine2.dll>")
+        return 1
 
-    print(f"searching for: {pattern}.")
+    status = 0
 
     for file in file_paths:
         # check for input file
         if not is_engine2_dll(file):
-            return
+            print(f"error: {file} is not engine2.dll.")
+            status = 1
+            continue
 
         try:
             with open(file, 'rb') as exe_file:
                 binary_data = exe_file.read()
-        except:
-            print(f"error: file {file} not found.")
-            return
+        except OSError as e:
+            print(f"error: could not read {file}: {e}")
+            status = 1
+            continue
 
-        if binary_data:
-            # find the pattern inside the file
-            pos = binary_data.find(pattern)
-            if (pos == -1):
-                print(f"{file}: could not find pattern.")
-                return
+        result = find_build_date(binary_data)
+        if result is None:
+            status = 1
+            continue
 
-            # we should be able to find a string such as:
-            #  MMM DD YYYY
-            date_start = pos - 7
-            date = binary_data[date_start:date_start + 11]
-            try:
-                date_utf8 = date.decode('utf-8')
-            except:
-                print(f"error: could not decode {date_utf8} as utf-8.")
-                return
+        pos, date = result
+        print(f"found at {file}!0x{pos:016X}: '{date}' -> build {build_number(date)}")
 
-            # see if it is actually a date
-            match = re.match(
-                r'^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s{1,2}\d{1,2}\s\d{4}$', date_utf8)
-
-            if not match:
-                print(
-                    f"error: date '{date_utf8}' not recognized as a valid date.")
-                return
-
-            # now compute build number
-            buildnum = build_number(date_utf8)
-
-            print(
-                f"found at {file}!0x{pos:016X}: '{date_utf8}' -> build {buildnum}")
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
